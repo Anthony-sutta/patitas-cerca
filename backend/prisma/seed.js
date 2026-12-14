@@ -16,6 +16,9 @@ const seedAdmin = async () => {
   if (existing && existing.role !== "ADMIN") {
     throw new Error("SEED_ADMIN_EMAIL ya pertenece a una cuenta que no es ADMIN");
   }
+  if (existing && process.env.NODE_ENV === "production") {
+    return existing;
+  }
 
   const passwordHash = await bcrypt.hash(password, 12);
   if (existing) {
