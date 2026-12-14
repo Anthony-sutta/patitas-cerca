@@ -6,7 +6,12 @@ const seedAdmin = async () => {
   const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.SEED_ADMIN_PASSWORD;
   if (!email || !password || password.length < 12) {
-    throw new Error("Configura SEED_ADMIN_EMAIL y una SEED_ADMIN_PASSWORD de al menos 12 caracteres en backend/.env");
+    const message = "Configura SEED_ADMIN_EMAIL y una SEED_ADMIN_PASSWORD de al menos 12 caracteres";
+    if (process.env.NODE_ENV === "production") {
+      console.warn(`${message}; se omite la creación del ADMIN`);
+      return null;
+    }
+    throw new Error(`${message} en backend/.env`);
   }
 
   const existing = await prisma.user.findUnique({
@@ -42,8 +47,8 @@ const seedAdmin = async () => {
 async function main() {
   const admin = await seedAdmin();
 
-  const total = await prisma.report.count();
-  if (process.env.NODE_ENV !== "production" && total === 0) {
+  const total = admin ? await prisma.report.count() : 0;
+  if (admin && process.env.NODE_ENV !== "production" && total === 0) {
     await prisma.report.create({
       data: {
         type: "LOST",
@@ -65,7 +70,11 @@ async function main() {
       }
     });
   }
-  console.log("Seed completado");
+  if (admin) {
+    console.log("Seed completado");
+  } else {
+    console.warn("Seed completado sin crear ADMIN");
+  }
 }
 
 main()

@@ -38,8 +38,9 @@ OpenAPI JSON: http://localhost:3000/api/openapi.json
 2. En Render, configura `CORS_ORIGIN` con el dominio HTTPS de Vercel y `GOOGLE_CLIENT_ID`
    si habilitarás Google Sign-In. Completa `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` con
    credenciales seguras; la contraseña debe tener al menos 12 caracteres. El arranque del servicio
-   crea el ADMIN si todavía no existe; no restablece su contraseña en arranques posteriores. En
-   producción, el seed no añade reportes ficticios.
+   crea el ADMIN si todavía no existe y no restablece su contraseña en arranques posteriores. Si
+   esas credenciales son inválidas, el seed lo advierte y omite el ADMIN sin detener la API; corrige
+   las variables y vuelve a desplegar para habilitar el panel. En producción no se añaden reportes ficticios.
 3. Importa el mismo repositorio en Vercel con el directorio raíz `frontend` y define
    `VITE_API_URL` como la URL de Render terminada en `/api`. Para Google Sign-In, configura también
    `VITE_GOOGLE_CLIENT_ID` con el mismo ID que en Render y autoriza el dominio HTTPS de Vercel en
