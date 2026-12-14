@@ -1,0 +1,372 @@
+// Modelo de datos de Patitas Cerca (secciones 6.1 y 6.2 de la propuesta).
+// Las distancias se calculan con Haversine sobre latitude/longitude;
+// más adelante puede migrarse a PostGIS (geography) para consultas por radio.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CITIZEN
+  VET
+  MODERATOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum LocPrecision {
+  EXACT
+  APPROXIMATE
+}
+
+enum ReportType {
+  LOST
+  FOUND
+}
+
+enum ReportStatus {
+  OPEN
+  MATCHED
+  CLOSED
+}
+
+enum CloseReason {
+  REUNITED
+  PET_FOUND
+  INVALID
+  DUPLICATE
+}
+
+enum MatchStatus {
+  SUGGESTED
+  VALIDATED
+  DISCARDED
+}
+
+enum AdoptionStatus {
+  AVAILABLE
+  REVIEW_PENDING
+  ADOPTED
+  WITHDRAWN
+  BLOCKED
+}
+
+enum AdoptionListingReportStatus {
+  PENDING
+  CONFIRMED
+  DISMISSED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum VetStatus {
+  PENDING
+  VERIFIED
+  SUSPENDED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum PromotionStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentKind {
+  PLAN
+  PROMOTION
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  email        String     @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         Role       @default(CITIZEN)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+
+  reports                        Report[]                @relation("ReportCreator")
+  closedReports                  Report[]                @relation("ReportCloser")
+  publishedPets                  Pet[]
+  adoptionListingReports         AdoptionListingReport[] @relation("AdoptionListingReporter")
+  reviewedAdoptionListingReports AdoptionListingReport[] @relation("AdoptionListingReviewer")
+  adoptionRequests               AdoptionRequest[]
+  vet                            Veterinarian?
+  ratings                        Rating[]
+  notifications                  Notification[]
+  moderationLogs                 ModerationLog[]
+  validatedMatches               Match[]                 @relation("MatchValidator")
+  confirmedPayments              Payment[]               @relation("PaymentConfirmer")
+}
+
+model Location {
+  id        Int                                   @id @default(autoincrement())
+  latitude  Float
+  longitude Float
+  precision LocPrecision                          @default(APPROXIMATE)
+  address   String?
+  geography Unsupported("geography(Point,4326)")?
+
+  reports Report[]
+  pets    Pet[]
+  vets    Veterinarian[]
+}
+
+model Pet {
+  id                  Int             @id @default(autoincrement())
+  name                String?
+  species             String
+  breed               String?
+  color               String?
+  size                String?
+  marks               String?
+  description         String?
+  // Solo si la mascota está publicada en adopción
+  adoptionStatus      AdoptionStatus?
+  moderationBlockedAt DateTime?
+  publisherId         Int?
+  locationId          Int?
+  createdAt           DateTime        @default(now())
+
+  publisher              User?                   @relation(fields: [publisherId], references: [id])
+  location               Location?               @relation(fields: [locationId], references: [id])
+  photos                 Photo[]
+  reports                Report[]
+  adoptionListingReports AdoptionListingReport[]
+  requests               AdoptionRequest[]
+
+  @@index([adoptionStatus, moderationBlockedAt])
+}
+
+model Photo {
+  id        Int      @id @default(autoincrement())
+  url       String
+  petId     Int?
+  productId Int?
+  createdAt DateTime @default(now())
+
+  pet     Pet?     @relation(fields: [petId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Report {
+  id            Int          @id @default(autoincrement())
+  type          ReportType
+  status        ReportStatus @default(OPEN)
+  isActive      Boolean      @default(true)
+  deactivatedAt DateTime?
+  description   String?
+  eventDate     DateTime
+  closeReason   CloseReason?
+  closedAt      DateTime?
+  closedById    Int?
+  creatorId     Int
+  petId         Int
+  locationId    Int
+  createdAt     DateTime     @default(now())
+
+  creator  User     @relation("ReportCreator", fields: [creatorId], references: [id])
+  closedBy User?    @relation("ReportCloser", fields: [closedById], references: [id])
+  pet      Pet      @relation(fields: [petId], references: [id])
+  location Location @relation(fields: [locationId], references: [id])
+  asLost   Match[]  @relation("LostReport")
+  asFound  Match[]  @relation("FoundReport")
+
+  @@index([type, status])
+  @@index([isActive, deactivatedAt])
+}
+
+model Match {
+  id            Int         @id @default(autoincrement())
+  lostReportId  Int
+  foundReportId Int
+  score         Float
+  status        MatchStatus @default(SUGGESTED)
+  validatedById Int?
+  createdAt     DateTime    @default(now())
+
+  lostReport  Report @relation("LostReport", fields: [lostReportId], references: [id])
+  foundReport Report @relation("FoundReport", fields: [foundReportId], references: [id])
+  validatedBy User?  @relation("MatchValidator", fields: [validatedById], references: [id])
+
+  @@unique([lostReportId, foundReportId])
+}
+
+model AdoptionRequest {
+  id          Int           @id @default(autoincrement())
+  petId       Int
+  applicantId Int
+  note        String?
+  status      RequestStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+
+  pet       Pet  @relation(fields: [petId], references: [id])
+  applicant User @relation(fields: [applicantId], references: [id])
+
+  @@unique([petId, applicantId])
+}
+
+model AdoptionListingReport {
+  id           Int                         @id @default(autoincrement())
+  petId        Int
+  reporterId   Int
+  details      String                      @db.VarChar(500)
+  status       AdoptionListingReportStatus @default(PENDING)
+  reviewerId   Int?
+  reviewReason String?                     @db.VarChar(500)
+  createdAt    DateTime                    @default(now())
+  reviewedAt   DateTime?
+
+  pet      Pet   @relation(fields: [petId], references: [id], onDelete: Cascade)
+  reporter User  @relation("AdoptionListingReporter", fields: [reporterId], references: [id])
+  reviewer User? @relation("AdoptionListingReviewer", fields: [reviewerId], references: [id])
+
+  @@unique([petId, reporterId])
+  @@index([status, createdAt])
+  @@index([petId, status])
+}
+
+model Veterinarian {
+  id           Int       @id @default(autoincrement())
+  userId       Int       @unique
+  businessName String
+  address      String
+  phone        String
+  status       VetStatus @default(PENDING)
+  locationId   Int?
+  createdAt    DateTime  @default(now())
+
+  user     User      @relation(fields: [userId], references: [id])
+  location Location? @relation(fields: [locationId], references: [id])
+  products Product[]
+  plans    Plan[]
+}
+
+model Product {
+  id          Int           @id @default(autoincrement())
+  vetId       Int
+  name        String
+  description String?
+  price       Decimal       @db.Decimal(10, 2)
+  category    String
+  status      ProductStatus @default(ACTIVE)
+  publishedAt DateTime      @default(now())
+  // Se recalculan en la misma transacción que cada calificación
+  avgRating   Float         @default(0)
+  ratingCount Int           @default(0)
+
+  vet        Veterinarian @relation(fields: [vetId], references: [id])
+  photos     Photo[]
+  promotions Promotion[]
+  ratings    Rating[]
+
+  @@index([vetId, publishedAt])
+}
+
+model Plan {
+  id           Int       @id @default(autoincrement())
+  vetId        Int
+  monthlyLimit Int
+  price        Decimal   @db.Decimal(10, 2)
+  startsAt     DateTime?
+  endsAt       DateTime?
+  active       Boolean   @default(false)
+
+  vet      Veterinarian @relation(fields: [vetId], references: [id])
+  payments Payment[]
+}
+
+model Promotion {
+  id           Int             @id @default(autoincrement())
+  productId    Int
+  durationDays Int             @default(7)
+  status       PromotionStatus @default(PENDING_PAYMENT)
+  startsAt     DateTime?
+  endsAt       DateTime?
+  createdAt    DateTime        @default(now())
+
+  product  Product   @relation(fields: [productId], references: [id])
+  payments Payment[]
+}
+
+model Payment {
+  id            Int           @id @default(autoincrement())
+  kind          PaymentKind
+  status        PaymentStatus @default(PENDING)
+  amount        Decimal       @db.Decimal(10, 2)
+  voucherUrl    String?
+  planId        Int?
+  promotionId   Int?
+  confirmedById Int?
+  confirmedAt   DateTime?
+  createdAt     DateTime      @default(now())
+
+  plan        Plan?      @relation(fields: [planId], references: [id])
+  promotion   Promotion? @relation(fields: [promotionId], references: [id])
+  confirmedBy User?      @relation("PaymentConfirmer", fields: [confirmedById], references: [id])
+}
+
+model Rating {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  productId Int
+  score     Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id])
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model ModerationLog {
+  id          Int      @id @default(autoincrement())
+  moderatorId Int
+  entity      String
+  entityId    Int
+  action      String
+  reason      String
+  createdAt   DateTime @default(now())
+
+  moderator User @relation(fields: [moderatorId], references: [id])
+}
